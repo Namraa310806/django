@@ -1,13 +1,20 @@
 import copy
+import threading
 import unittest
 from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import NotSupportedError, ProgrammingError, connection
 from django.db.models import BooleanField
-from django.test import TestCase, TransactionTestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 
 from ..models import VeryLongModelNameZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ
+
+try:
+    from django.db.backends.oracle.base import Database as OracleDatabase
+    from django.db.backends.oracle.base import DatabaseWrapper as OracleDatabaseWrapper
+except (ImportError, ImproperlyConfigured):
+    OracleDatabase = OracleDatabaseWrapper = None
 
 
 def no_pool_connection(alias=None):
@@ -160,3 +167,65 @@ class TransactionalTests(TransactionTestCase):
             self.assertIn("ORA-01017", context.exception.args[0].message)
         finally:
             connection.settings_dict["PASSWORD"] = old_password
+
+
+@unittest.skipUnless(OracleDatabaseWrapper is not None, "oracledb not installed")
+class PoolInitializationTests(SimpleTestCase):
+    def test_concurrent_pool_initialization_closes_unused_pool(self):
+        """
+        Pools created by threads that lose the registration race must be
+        closed rather than left open (#37563).
+        """
+        settings_dict = copy.deepcopy(connection.settings_dict)
+        settings_dict.update(
+            {
+                "NAME": "xe",
+                "USER": "oracle_user",
+                "PASSWORD": "oracle_password",
+                "HOST": "",
+                "PORT": "",
+                "OPTIONS": {"pool": True},
+            }
+        )
+        new_connection = OracleDatabaseWrapper(settings_dict, alias="pool_race")
+        pool_key = (new_connection.alias, settings_dict["USER"])
+        created_pools = []
+        barrier = threading.Barrier(2)
+
+        def create_pool(**kwargs):
+            # Both threads must be inside create_pool() before either returns,
+            # guaranteeing both passed the pool existence check while the key
+            # was absent.
+            barrier.wait(timeout=10)
+            pool = mock.MagicMock(name=f"pool{len(created_pools)}")
+            created_pools.append(pool)
+            return pool
+
+        results = []
+
+        def get_pool():
+            results.append(new_connection.pool)
+
+        OracleDatabaseWrapper._connection_pools.pop(pool_key, None)
+        try:
+            with mock.patch.object(
+                OracleDatabase, "create_pool", side_effect=create_pool
+            ):
+                threads = [threading.Thread(target=get_pool) for _ in range(2)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(timeout=10)
+            self.assertEqual([thread.is_alive() for thread in threads], [False] * 2)
+            self.assertEqual(len(results), 2)
+            self.assertIs(results[0], results[1])
+            self.assertEqual(len(created_pools), 2)
+            registered_pool = OracleDatabaseWrapper._connection_pools[pool_key]
+            self.assertIn(registered_pool, created_pools)
+            for pool in created_pools:
+                if pool is registered_pool:
+                    pool.close.assert_not_called()
+                else:
+                    pool.close.assert_called_once_with(force=True)
+        finally:
+            OracleDatabaseWrapper._connection_pools.pop(pool_key, None)

@@ -278,7 +278,13 @@ class DatabaseWrapper(BaseDatabaseWrapper):
                 dsn=dsn(self.settings_dict),
                 **connect_kwargs,
             )
-            self._connection_pools.setdefault(pool_key, pool)
+            # setdefault() ensures that multiple threads don't set this in
+            # parallel. Since create_pool() opens resources immediately,
+            # pools that lose the race must be closed explicitly.
+            registered_pool = self._connection_pools.setdefault(pool_key, pool)
+            if registered_pool is not pool:
+                pool.close(force=True)
+            return registered_pool
 
         return self._connection_pools[pool_key]
 
