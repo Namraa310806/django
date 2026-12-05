@@ -131,12 +131,30 @@ class MediaTypeTests(TestCase):
             ("*/*; q=2", 1),
             ("*/*; q=h", 1),
             ("*/*; q=inf", 1),
+            ("*/*; q=-inf", 1),
+            ("*/*; q=nan", 1),
+            ("*/*; q=NaN", 1),
+            ("*/*; q=-nan", 1),
             ("*/*; q=0", 0),
             ("*/*", 1),
         ]
         for accepted_type, quality in tests:
             with self.subTest(accepted_type, quality=quality):
                 self.assertEqual(MediaType(accepted_type).quality, quality)
+
+    def test_nan_quality_ignored(self):
+        """NaN quality values fall back to 1 regardless of header order."""
+        for accept_header in (
+            "text/html;q=nan, application/json;q=0.5",
+            "application/json;q=0.5, text/html;q=nan",
+        ):
+            with self.subTest(accept_header=accept_header):
+                request = HttpRequest()
+                request.META["HTTP_ACCEPT"] = accept_header
+                self.assertEqual(
+                    request.get_preferred_type(["text/html", "application/json"]),
+                    "text/html",
+                )
 
     def test_specificity(self):
         tests = [
