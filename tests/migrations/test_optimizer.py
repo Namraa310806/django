@@ -69,6 +69,230 @@ class OptimizerTests(OptimizerTestBase):
             ],
         )
 
+    def test_create_rename_model_self_referential_foreign_key(self):
+        """
+        CreateModel absorbing a RenameModel must update self-referential
+        ForeignKeys to point to the new model name.
+        """
+        self.assertOptimizesTo(
+            [
+                migrations.CreateModel(
+                    "Tree",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("app.Tree", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+                migrations.RenameModel("Tree", "Node"),
+            ],
+            [
+                migrations.CreateModel(
+                    "Node",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("app.Node", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+            ],
+            app_label="app",
+        )
+
+    def test_create_rename_model_self_referential_many_to_many(self):
+        """
+        CreateModel absorbing a RenameModel must update self-referential
+        ManyToManyFields to point to the new model name.
+        """
+        self.assertOptimizesTo(
+            [
+                migrations.CreateModel(
+                    "Person",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        ("friends", models.ManyToManyField("app.Person")),
+                    ],
+                ),
+                migrations.RenameModel("Person", "Human"),
+            ],
+            [
+                migrations.CreateModel(
+                    "Human",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        ("friends", models.ManyToManyField("app.Human")),
+                    ],
+                ),
+            ],
+            app_label="app",
+        )
+
+    def test_create_rename_model_self_referential_self_reference(self):
+        """
+        "self" references must be updated like explicit ones when
+        CreateModel absorbs a RenameModel.
+        """
+        self.assertOptimizesTo(
+            [
+                migrations.CreateModel(
+                    "Tree",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("self", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+                migrations.RenameModel("Tree", "Node"),
+            ],
+            [
+                migrations.CreateModel(
+                    "Node",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("app.Node", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+            ],
+            app_label="app",
+        )
+
+    def test_create_rename_model_reused_old_name(self):
+        """
+        A new model reusing the old name must not capture the self-referential
+        relationship of the renamed model.
+        """
+        self.assertOptimizesTo(
+            [
+                migrations.CreateModel(
+                    "Tree",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("app.Tree", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+                migrations.RenameModel("Tree", "Node"),
+                migrations.CreateModel(
+                    "Tree",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        ("name", models.CharField(max_length=255)),
+                    ],
+                ),
+            ],
+            [
+                migrations.CreateModel(
+                    "Node",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("app.Node", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "Tree",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        ("name", models.CharField(max_length=255)),
+                    ],
+                ),
+            ],
+            app_label="app",
+        )
+
+    def test_create_rename_model_self_referential_explicit_through(self):
+        """
+        A self-referential ManyToManyField with an explicit through model
+        updates its target but leaves the unrelated through untouched.
+        """
+        self.assertOptimizesTo(
+            [
+                migrations.CreateModel(
+                    "Person",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "friends",
+                            models.ManyToManyField(
+                                "app.Person", through="app.Membership"
+                            ),
+                        ),
+                    ],
+                ),
+                migrations.RenameModel("Person", "Human"),
+            ],
+            [
+                migrations.CreateModel(
+                    "Human",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "friends",
+                            models.ManyToManyField(
+                                "app.Human", through="app.Membership"
+                            ),
+                        ),
+                    ],
+                ),
+            ],
+            app_label="app",
+        )
+
+    def test_create_rename_model_unrelated_references_unchanged(self):
+        """
+        References to other models are preserved when CreateModel absorbs
+        a RenameModel.
+        """
+        self.assertOptimizesTo(
+            [
+                migrations.CreateModel(
+                    "Tree",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("app.Tree", models.CASCADE, null=True),
+                        ),
+                        (
+                            "other",
+                            models.ForeignKey("app.Other", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+                migrations.RenameModel("Tree", "Node"),
+            ],
+            [
+                migrations.CreateModel(
+                    "Node",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "parent",
+                            models.ForeignKey("app.Node", models.CASCADE, null=True),
+                        ),
+                        (
+                            "other",
+                            models.ForeignKey("app.Other", models.CASCADE, null=True),
+                        ),
+                    ],
+                ),
+            ],
+            app_label="app",
+        )
+
     def test_rename_model_self(self):
         """
         RenameModels should absorb themselves.

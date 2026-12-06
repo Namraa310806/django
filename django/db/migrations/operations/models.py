@@ -159,7 +159,23 @@ class CreateModel(ModelOperation):
             isinstance(operation, RenameModel)
             and self.name_lower == operation.old_name_lower
         ):
-            return [replace(self, name=operation.new_name)]
+            # Self-referential relationships must point to the new name,
+            # like ProjectState.rename_model() does.
+            old_model_tuple = (app_label, self.name_lower)
+            new_remote_model = f"{app_label}.{operation.new_name}"
+            fields = []
+            for name, field in self.fields:
+                reference = field_references(old_model_tuple, field, old_model_tuple)
+                if reference:
+                    field = field.clone()
+                    if reference.to:
+                        field.remote_field.model = new_remote_model
+                    if reference.through:
+                        field.remote_field.through = new_remote_model
+                fields.append((name, field))
+            return [
+                replace(self, name=operation.new_name, fields=fields),
+            ]
         elif (
             isinstance(operation, AlterModelOptions)
             and self.name_lower == operation.name_lower
