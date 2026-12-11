@@ -137,7 +137,7 @@ def iri_to_uri(iri):
 
 # List of byte values that uri_to_iri() decodes from percent encoding.
 # First, the unreserved characters from RFC 3986:
-_ascii_ranges = [[45, 46, 95, 126], range(65, 91), range(97, 123)]
+_ascii_ranges = [[45, 46, 95, 126], range(48, 58), range(65, 91), range(97, 123)]
 _hextobyte = {
     (fmt % char).encode(): bytes((char,))
     for ascii_range in _ascii_ranges
