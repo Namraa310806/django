@@ -406,10 +406,11 @@ def label_for_field(name, model, model_admin=None, return_attr=False, form=None)
             ):
                 label = attr.fget.short_description
             elif callable(attr):
-                if attr.__name__ == "<lambda>":
+                callable_name = getattr(attr, "__name__", None)
+                if callable_name == "<lambda>" or callable_name is None:
                     label = "--"
                 else:
-                    label = pretty_name(attr.__name__)
+                    label = pretty_name(callable_name)
             else:
                 label = pretty_name(name)
     except FieldIsAForeignKeyColumnName:

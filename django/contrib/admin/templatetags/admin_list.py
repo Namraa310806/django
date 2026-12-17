@@ -195,10 +195,13 @@ def _coerce_field_name(field_name, field_index):
     Coerce a field_name (which may be a callable) to a string.
     """
     if callable(field_name):
-        if field_name.__name__ == "<lambda>":
+        callable_name = getattr(field_name, "__name__", None)
+        if callable_name == "<lambda>":
             return "lambda" + str(field_index)
+        elif callable_name is None:
+            return "callable" + str(field_index)
         else:
-            return field_name.__name__
+            return callable_name
     return field_name
 
 

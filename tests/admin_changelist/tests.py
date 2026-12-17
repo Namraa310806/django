@@ -1,4 +1,5 @@
 import datetime
+from functools import partial
 from unittest import mock
 
 from playwright_tests import AdminPlaywrightTestCase
@@ -1997,6 +1998,52 @@ class ChangeListTests(TestCase):
         # Ensure "True" and "False" text are NOT in the response.
         self.assertNotContains(response, ">True<")
         self.assertNotContains(response, ">False<")
+
+    def test_list_display_callable_without_name(self):
+        class DisplayName:
+            def __call__(self, obj):
+                return obj.name
+
+        def display_name(obj, suffix):
+            return f"{obj.name}{suffix}"
+
+        partial_callable = partial(display_name, suffix="!")
+        partial_callable.short_description = "Partial name"
+        callable_instance = admin.display(description="Display name")(DisplayName())
+
+        class ChildAdmin(admin.ModelAdmin):
+            actions = None
+
+        m = ChildAdmin(Child, custom_site)
+        m.list_display = ["name", partial_callable, callable_instance]
+        Child.objects.create(name="Child")
+        request = self._mocked_authenticated_request("/child/", self.superuser)
+        response = m.changelist_view(request)
+
+        self.assertContains(response, "<span>Partial name</span>", html=True)
+        self.assertContains(response, "<span>Display name</span>", html=True)
+        self.assertContains(response, 'class="column-callable1"')
+        self.assertContains(response, 'class="column-callable2"')
+        self.assertContains(
+            response, '<td class="field-callable1">Child!</td>', html=True
+        )
+        self.assertContains(
+            response, '<td class="field-callable2">Child</td>', html=True
+        )
+
+    def test_list_display_lambda_field_name(self):
+        class ChildAdmin(admin.ModelAdmin):
+            actions = None
+
+        m = ChildAdmin(Child, custom_site)
+        m.list_display = ["name", lambda obj: obj.name]
+        Child.objects.create(name="Child")
+        request = self._mocked_authenticated_request("/child/", self.superuser)
+        response = m.changelist_view(request)
+
+        self.assertContains(response, "<span>--</span>", html=True)
+        self.assertContains(response, 'class="column-lambda1"')
+        self.assertContains(response, '<td class="field-lambda1">Child</td>', html=True)
 
 
 class GetAdminLogTests(TestCase):

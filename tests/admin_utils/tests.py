@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 
 from django import forms
 from django.conf import settings
@@ -437,6 +438,25 @@ class UtilsTests(SimpleTestCase):
             label_for_field("site__domain", Article, return_attr=True),
             ("Site  domain", Site._meta.get_field("domain")),
         )
+
+    def test_label_for_field_callable_without_name(self):
+        class DisplayName:
+            def __call__(self, obj):
+                return obj.title
+
+        def display_title(obj, prefix):
+            return f"{prefix} {obj.title}"
+
+        partial_callable = partial(display_title, prefix="Title")
+        callable_instance = DisplayName()
+
+        self.assertEqual(label_for_field(partial_callable, Article), "--")
+        self.assertEqual(label_for_field(callable_instance, Article), "--")
+
+        partial_callable.short_description = "Partial title"
+        callable_instance = admin.display(description="Display name")(callable_instance)
+        self.assertEqual(label_for_field(partial_callable, Article), "Partial title")
+        self.assertEqual(label_for_field(callable_instance, Article), "Display name")
 
     def test_label_for_field_failed_lookup(self):
         msg = "Unable to lookup 'site__unknown' on Article"
